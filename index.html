@@ -188,6 +188,9 @@
     });
     window.addEventListener('blur',()=>{ movement.forward=movement.backward=movement.left=movement.right=false; });
 
+    const lastPathPosition = new THREE.Vector3();
+    const lastPathQuaternion = new THREE.Quaternion();
+    let pathCameraInitialized = false;
     function animate(){
       requestAnimationFrame(animate);
       const delta = Math.min(clock.getDelta(),0.05);
@@ -202,7 +205,15 @@
         if(sideAmount) camera.position.addScaledVector(right,sideAmount*speed*delta);
       }
       if (pathTracingActive && pathTracer && controls.isLocked) {
-        pathTracer.updateCamera();
+        const cameraChanged = !pathCameraInitialized ||
+          camera.position.distanceToSquared(lastPathPosition) > 0.000001 ||
+          1 - Math.abs(camera.quaternion.dot(lastPathQuaternion)) > 0.000001;
+        if (cameraChanged) {
+          pathTracer.updateCamera();
+          lastPathPosition.copy(camera.position);
+          lastPathQuaternion.copy(camera.quaternion);
+          pathCameraInitialized = true;
+        }
         pathTracer.renderSample();
       } else {
         renderer.render(scene,camera);
