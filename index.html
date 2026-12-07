@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#090b0f" />
+  <meta name="description" content="Recorrido 3D interactivo en primera persona." />
+  <title>3D Viewer — Walkthrough</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <style>
+    :root{color-scheme:dark;--bg:#090b0f;--panel:rgba(12,15,21,.88);--line:rgba(255,255,255,.12);--muted:#9ca3af;--accent:#c7ff3d}
+    *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#f5f7fa}
+    #viewport{position:fixed;inset:0}canvas{display:block;width:100%;height:100%}
+    .topbar{position:fixed;z-index:5;top:0;left:0;right:0;display:flex;align-items:center;justify-content:space-between;padding:20px 26px;background:linear-gradient(180deg,rgba(0,0,0,.62),transparent);pointer-events:none}
+    .brand{font-size:13px;font-weight:800;letter-spacing:.22em}.brand span{color:var(--accent)}.project{font-size:11px;letter-spacing:.16em;color:#c3c8d0;text-transform:uppercase}
+    .panel{position:fixed;z-index:6;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100vw - 36px));padding:30px;border:1px solid var(--line);border-radius:18px;background:var(--panel);backdrop-filter:blur(18px);box-shadow:0 24px 90px rgba(0,0,0,.45);text-align:center}
+    .eyebrow{font-size:10px;letter-spacing:.22em;color:var(--accent);font-weight:800;text-transform:uppercase}.panel h1{font-size:27px;line-height:1.08;margin:12px 0 10px;letter-spacing:-.04em}.panel p{font-size:13px;line-height:1.65;color:#b8bec8;margin:0 0 22px}
+    button{border:0;border-radius:9px;background:var(--accent);color:#11150a;font-weight:800;padding:13px 20px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;cursor:pointer}button:hover{filter:brightness(1.08)}
+    .hint{margin-top:17px;font-size:11px;color:#9299a5;line-height:1.6}.keys{display:flex;justify-content:center;gap:6px;margin-top:12px}.key{border:1px solid var(--line);border-radius:5px;padding:5px 8px;color:#e5e7eb;font-size:10px;min-width:24px}
+    .hud{position:fixed;z-index:4;left:20px;bottom:18px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:rgba(9,11,15,.72);backdrop-filter:blur(12px);font-size:11px;color:#c7cbd2;display:none}.hud strong{color:#fff}.hud .muted{color:#9299a5;margin-top:4px}
+    .crosshair{position:fixed;z-index:3;left:50%;top:50%;width:5px;height:5px;border-radius:50%;background:#fff;box-shadow:0 0 0 3px rgba(0,0,0,.3);transform:translate(-50%,-50%);display:none;pointer-events:none}
+    .loader{position:fixed;z-index:10;inset:0;display:flex;align-items:center;justify-content:center;background:#090b0f}.loader-card{width:min(340px,80vw);text-align:center}.bar{height:3px;background:#252a32;border-radius:4px;overflow:hidden;margin-top:18px}.bar>i{display:block;width:0;height:100%;background:var(--accent);transition:width .2s}.loadtext{font-size:11px;color:#aeb4bf;margin-top:12px;letter-spacing:.12em;text-transform:uppercase}
+    .error{color:#ffb4b4}
+    @media(max-width:600px){.topbar{padding:16px}.project{display:none}.panel{padding:24px}.panel h1{font-size:24px}.hud{left:10px;bottom:10px}}
+  </style>
+  <script type="importmap">
+    {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}
+  </script>
+</head>
+<body>
+  <div id="viewport"></div>
+  <header class="topbar"><div class="brand">3D<span>.</span>VIEWER</div><div class="project">3D EXPERIENCE / WALKTHROUGH</div></header>
+  <section class="panel" id="intro">
+    <div class="eyebrow">3D Viewer</div>
+    <h1>Explora el espacio.</h1>
+    <p>Recorre esta escena 3D en primera persona. Usa el teclado para desplazarte y el mouse para mirar alrededor.</p>
+    <button id="start">Iniciar recorrido</button>
+    <div class="hint">Necesitas una computadora para utilizar los controles de recorrido.</div>
+    <div class="keys"><span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span><span class="key">MOUSE</span></div>
+  </section>
+  <section class="panel" id="errorPanel" hidden>
+    <div class="eyebrow">3D Viewer</div><h1>No se pudo cargar la escena</h1><p id="errorText" class="error">Comprueba que el archivo assets/model.glb esté disponible.</p>
+  </section>
+  <div class="crosshair" id="crosshair"></div>
+  <div class="hud" id="hud"><strong>W A S D</strong> · Moverse<br><div class="muted">Mouse · Mirar &nbsp; | &nbsp; ESC · Liberar cursor</div></div>
+  <div class="loader" id="loader"><div class="loader-card"><div class="brand">3D<span>.</span>VIEWER</div><div class="bar"><i id="progress"></i></div><div class="loadtext" id="loadtext">Preparando experiencia 3D</div></div></div>
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+    const viewport=document.querySelector('#viewport'),loaderEl=document.querySelector('#loader'),progressEl=document.querySelector('#progress'),loadText=document.querySelector('#loadtext'),intro=document.querySelector('#intro'),errorPanel=document.querySelector('#errorPanel'),errorText=document.querySelector('#errorText'),startButton=document.querySelector('#start'),hud=document.querySelector('#hud'),crosshair=document.querySelector('#crosshair');
+    const scene=new THREE.Scene();scene.background=new THREE.Color(0x10141b);scene.fog=new THREE.Fog(0x10141b,45,110);
+    const camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.05,300);
+    const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio,1.8));renderer.setSize(innerWidth,innerHeight);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;viewport.appendChild(renderer.domElement);
+    scene.add(new THREE.HemisphereLight(0xffffff,0x59606c,2));const keyLight=new THREE.DirectionalLight(0xffffff,2.1);keyLight.position.set(12,22,10);scene.add(keyLight);
+    const controls=new PointerLockControls(camera,renderer.domElement);controls.pointerSpeed=.8;let ready=false;const movement={forward:false,backward:false,left:false,right:false},direction=new THREE.Vector3(),right=new THREE.Vector3(),up=new THREE.Vector3(0,1,0),clock=new THREE.Clock();
+    function showError(message){loaderEl.style.display='none';intro.hidden=true;errorPanel.hidden=false;errorText.textContent=message;}
+    new GLTFLoader().load('./assets/model.glb',(gltf)=>{const model=gltf.scene;scene.add(model);model.updateMatrixWorld(true);const bounds=new THREE.Box3().setFromObject(model);if(bounds.isEmpty()){showError('La escena no contiene geometría visible.');return;}const center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3()),floorY=bounds.min.y;const eyeHeight=Math.min(1.7,Math.max(1.45,size.y*.28));camera.position.set(center.x,floorY+eyeHeight,bounds.max.z-Math.max(1.2,size.z*.055));camera.lookAt(center.x,floorY+eyeHeight,center.z);camera.far=Math.max(250,Math.max(size.x,size.y,size.z)*12);camera.updateProjectionMatrix();ready=true;progressEl.style.width='100%';loadText.textContent='Experiencia lista';setTimeout(()=>loaderEl.style.display='none',350);},xhr=>{if(xhr.total)progressEl.style.width=Math.round(xhr.loaded/xhr.total*100)+'%';loadText.textContent='Cargando escena 3D';},error=>{console.error(error);showError('No se pudo cargar assets/model.glb. Verifica que el modelo esté en esa ruta.');});
+    startButton.addEventListener('click',()=>{if(ready)controls.lock();});controls.addEventListener('lock',()=>{intro.style.display='none';hud.style.display='block';crosshair.style.display='block';});controls.addEventListener('unlock',()=>{intro.style.display='block';hud.style.display='none';crosshair.style.display='none';});
+    document.addEventListener('keydown',e=>{if(e.code==='KeyW'||e.code==='ArrowUp')movement.forward=true;if(e.code==='KeyS'||e.code==='ArrowDown')movement.backward=true;if(e.code==='KeyA'||e.code==='ArrowLeft')movement.left=true;if(e.code==='KeyD'||e.code==='ArrowRight')movement.right=true;});
+    document.addEventListener('keyup',e=>{if(e.code==='KeyW'||e.code==='ArrowUp')movement.forward=false;if(e.code==='KeyS'||e.code==='ArrowDown')movement.backward=false;if(e.code==='KeyA'||e.code==='ArrowLeft')movement.left=false;if(e.code==='KeyD'||e.code==='ArrowRight')movement.right=false;});window.addEventListener('blur',()=>{movement.forward=movement.backward=movement.left=movement.right=false;});
+    function animate(){requestAnimationFrame(animate);const delta=Math.min(clock.getDelta(),.05);if(controls.isLocked&&ready){const speed=4.2;controls.getDirection(direction);direction.y=0;direction.normalize();right.crossVectors(direction,up).normalize();const f=Number(movement.forward)-Number(movement.backward),s=Number(movement.right)-Number(movement.left);if(f)camera.position.addScaledVector(direction,f*speed*delta);if(s)camera.position.addScaledVector(right,s*speed*delta);}renderer.render(scene,camera);}animate();
+    window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(devicePixelRatio,1.8));renderer.setSize(innerWidth,innerHeight);});
+  </script>
+</body>
+</html>
