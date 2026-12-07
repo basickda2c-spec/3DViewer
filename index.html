@@ -49,6 +49,7 @@
     import * as THREE from 'three';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+    import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
     const viewport = document.querySelector('#viewport');
     const loaderEl = document.querySelector('#loader');
@@ -78,7 +79,7 @@
       renderer.setSize(innerWidth, innerHeight);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.0;
+      renderer.toneMappingExposure = 0.95;
       await renderer.init();
     } catch (gpuError) {
       console.warn('WebGPU no disponible; usando WebGL en modo compatible.', gpuError);
@@ -87,21 +88,50 @@
       renderer.setSize(innerWidth, innerHeight);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.0;
+      renderer.toneMappingExposure = 0.95;
     }
     viewport.appendChild(renderer.domElement);
 
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x59606c, 0.65));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
+
+    // Iluminación PBR basada en imagen (HDRI): reflejos y luz ambiental envolvente.
+    // El HDRI se asigna a scene.environment para que afecte los materiales físicos.
+    const environmentStatus = { ready: false };
+    new RGBELoader().load(
+      'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/textures/equirectangular/royal_esplanade_1k.hdr',
+      (hdr) => {
+        hdr.mapping = THREE.EquirectangularReflectionMapping;
+        scene.environment = hdr;
+        scene.environmentIntensity = 1.15;
+        environmentStatus.ready = true;
+        if (pathTracer && ready) {
+          pathTracer.setScene(scene, camera).catch((err) => console.warn('No se pudo actualizar el entorno del Path Tracer:', err));
+        }
+      },
+      undefined,
+      (err) => console.warn('No se pudo cargar el HDRI; se mantiene la iluminación directa.', err)
+    );
+
+    // Esquema de tres luces inspirado en el proyecto NSX anterior: key cálida,
+    // relleno frío y luz suave de apoyo para dar volumen sin lavar los materiales.
+    const ambient = new THREE.HemisphereLight(0xe8efff, 0x4b4140, 0.42);
+    scene.add(ambient);
+    const keyLight = new THREE.DirectionalLight(0xffe2c2, 2.35);
     keyLight.position.set(12, 22, 10);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(2048, 2048);
     keyLight.shadow.camera.near = 0.5;
-    keyLight.shadow.camera.far = 100;
-    keyLight.shadow.bias = -0.00015;
+    keyLight.shadow.camera.far = 120;
+    keyLight.shadow.bias = -0.00012;
+    keyLight.shadow.normalBias = 0.025;
     scene.add(keyLight);
+    const coolFill = new THREE.DirectionalLight(0xb9d5ff, 0.9);
+    coolFill.position.set(-14, 9, -8);
+    scene.add(coolFill);
+    const softFill = new THREE.DirectionalLight(0xffffff, 0.35);
+    softFill.position.set(0, 6, 16);
+    scene.add(softFill);
 
     const controls = new PointerLockControls(camera, renderer.domElement);
     controls.pointerSpeed = 0.8;
@@ -150,11 +180,11 @@
           pathTracer.minSamples = 1;
           pathTracer.renderScale = 0.75;
           await pathTracer.setScene(scene, camera);
-          qualityStatus.textContent = 'Path Tracing activo · 48 muestras';
+          qualityStatus.textContent = 'Path Tracing · 48 muestras · HDRI';
           pathTracingActive = true;
         } catch (ptError) {
           console.warn('Path Tracing no pudo inicializarse; se usa renderizado en tiempo real.', ptError);
-          qualityStatus.textContent = 'Modo compatible · tiempo real';
+          qualityStatus.textContent = 'Tiempo real · HDRI + PBR';
         }
       } else {
         qualityStatus.textContent = 'Modo compatible · tiempo real';
